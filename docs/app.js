@@ -179,6 +179,8 @@
     }
   }
 
+  const liveTrails = new Map();
+
   async function pollLiveOrSimulated() {
     if (state.dataMode === "simulated") {
       state.isSimulated = true;
@@ -190,28 +192,45 @@
       const res = await fetch(`/api/aircraft?lat=${state.home.lat.toFixed(4)}&lon=${state.home.lon.toFixed(4)}&dist=${rNm}`);
       if (!res.ok) throw new Error("No serverless proxy");
       const data = await res.json();
-      const list = (data.ac || []).filter(a => a.lat != null && a.lon != null).map(a => ({
-        id: a.hex,
-        callsign: (a.flight || a.r || a.hex || "").trim().toUpperCase(),
-        airline: a.ownOp || "",
-        model: a.desc || a.t || "",
-        reg: a.r || "",
-        category: (a.dbFlags & 1) ? "MILITARY" : a.category === "A7" ? "HELICOPTER" : "COMMERCIAL",
-        altFt: typeof a.alt_baro === "number" ? a.alt_baro : (a.alt_geom || 0),
-        gs: a.gs || 0,
-        heading: a.track || 0,
-        vs: a.baro_rate || 0,
-        route: "",
-        lat: a.lat,
-        lon: a.lon,
-        trail: [{ lat: a.lat, lon: a.lon, altFt: typeof a.alt_baro === "number" ? a.alt_baro : 0 }]
-      }));
+      const list = (data.ac || []).filter(a => a.lat != null && a.lon != null).map(a => {
+        const altFt = typeof a.alt_baro === "number" ? a.alt_baro : (a.alt_geom || 0);
+        let tr = liveTrails.get(a.hex);
+        if (!tr) { tr = []; liveTrails.set(a.hex, tr); }
+        tr.push({ lat: a.lat, lon: a.lon, altFt });
+        if (tr.length > 48) tr.shift();
+        return {
+          id: a.hex,
+          callsign: (a.flight || a.r || a.hex || "").trim().toUpperCase(),
+          airline: a.ownOp || "",
+          model: a.desc || a.t || "",
+          reg: a.r || "",
+          category: (a.dbFlags & 1) ? "MILITARY" : a.category === "A7" ? "HELICOPTER" : "COMMERCIAL",
+          altFt,
+          gs: a.gs || 0,
+          heading: a.track || 0,
+          vs: a.baro_rate || 0,
+          route: "",
+          lat: a.lat,
+          lon: a.lon,
+          trail: tr
+        };
+      });
       state.isSimulated = false;
       state.providerLabel = "Live ADS-B";
       updateAircraftState(list);
     } catch (_) {
       state.isSimulated = true;
       state.providerLabel = "Simulated Airspace";
+    }
+  }
+
+  function stepLiveDeadReckoning(dt) {
+    if (state.isSimulated || !state.aircraft.length) return;
+    for (const ac of state.aircraft) {
+      if (ac.gs > 20 && ac.heading != null) {
+        [ac.lat, ac.lon] = deadReckon(ac.lat, ac.lon, ac.gs, ac.heading, dt);
+      }
+      if (ac.vs) ac.altFt = Math.max(0, ac.altFt + (ac.vs / 60) * dt);
     }
   }
 
@@ -232,8 +251,10 @@
 
   function setHomeLocation(lat, lon, label) {
     state.home = { lat, lon, label };
+    liveTrails.clear();
     document.getElementById("loc-current").textContent = `${label} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
     initSimulatedFlights();
+    pollLiveOrSimulated();
     fetchWeather();
     loadRealTerrain();
     if (maplibreMap) maplibreMap.flyTo({ center: [lon, lat], zoom: 9 });
@@ -1000,6 +1021,7 @@
     const dt = Math.min(0.1, (now - lastT) / 1000);
     lastT = now;
     if (state.isSimulated) stepSimulatedFlights(dt);
+    else stepLiveDeadReckoning(dt);
     render3D(dt);
     renderVirtualSky(dt);
     renderRadar(dt);
