@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.SkyAbove" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorPrimary">#38BDF8</item>
+        <item name="android:colorAccent">#F59E0B</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

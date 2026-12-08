@@ -1,0 +1,47 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Deep aviation navy background -->
+    <path
+        android:fillColor="#060C18"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- Subtle horizon band -->
+    <path
+        android:fillColor="#0D1E38"
+        android:pathData="M0,118 Q160,96 320,118 L320,180 L0,180 Z" />
+    <!-- Concentric radar arcs -->
+    <path
+        android:strokeColor="#2238BDF8"
+        android:strokeWidth="1.2"
+        android:pathData="M45,140 A115,115 0 0,1 275,140" />
+    <path
+        android:strokeColor="#3338BDF8"
+        android:strokeWidth="1.2"
+        android:pathData="M85,140 A75,75 0 0,1 235,140" />
+    <path
+        android:strokeColor="#4438BDF8"
+        android:strokeWidth="1.2"
+        android:pathData="M125,140 A35,35 0 0,1 195,140" />
+    <!-- Glowing flight arc -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M34,132 Q130,68 232,54" />
+    <!-- Secondary amber flight arc -->
+    <path
+        android:strokeColor="#99F59E0B"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M286,118 Q210,82 114,76" />
+    <!-- Stylized aircraft silhouette -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M236,52 L222,49 L224,53 L214,55 L210,51 L208,52 L211,57 L207,60 L209,61 L215,58 L224,57 L221,64 L224,64 L230,56 L239,55 Z" />
+    <!-- Home beacon -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M160,136 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+</vector>

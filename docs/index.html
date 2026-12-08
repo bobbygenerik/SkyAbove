@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SkyAbove — Real-Time 3D Airspace Window</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://unpkg.com/three@0.169.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+</head>
+<body>
+  <div id="app">
+    <!-- Visualization Layers -->
+    <div id="view-3d" class="view-layer active">
+      <canvas id="canvas-3d"></canvas>
+      <div id="labels-3d"></div>
+    </div>
+    <div id="view-sky" class="view-layer">
+      <canvas id="canvas-sky"></canvas>
+      <div id="labels-sky"></div>
+    </div>
+    <div id="view-radar" class="view-layer">
+      <canvas id="canvas-radar"></canvas>
+    </div>
+    <div id="view-map" class="view-layer">
+      <div id="map-container"></div>
+    </div>
+
+    <!-- Top Navigation Bar -->
+    <nav id="top-bar" class="glass">
+      <button class="nav-btn active" data-mode="3d">3D Airspace</button>
+      <button class="nav-btn" data-mode="overhead">Overhead 3D</button>
+      <button class="nav-btn" data-mode="sky">Virtual Sky</button>
+      <button class="nav-btn" data-mode="radar">Radar</button>
+      <button class="nav-btn" data-mode="map">Live Map</button>
+      <span class="nav-sep"></span>
+      <button class="nav-btn" id="btn-minimal">Minimal</button>
+      <button class="nav-btn" id="btn-settings">Settings</button>
+    </nav>
+
+    <!-- HUD Overlay -->
+    <div id="hud">
+      <!-- Top Left Status -->
+      <div id="status-pill" class="glass">
+        <span id="status-dot" class="dot"></span>
+        <span class="brand">SKYABOVE</span>
+        <span id="ac-count" class="mono cyan">0 AIRCRAFT</span>
+        <span id="provider-label" class="mono muted">· Connecting...</span>
+      </div>
+
+      <!-- Top Right Clock & Weather -->
+      <div id="clock-card" class="glass">
+        <div id="clock-time" class="mono">--:--</div>
+        <div id="clock-date">---</div>
+        <div id="weather-line" class="mono cyan"></div>
+      </div>
+
+      <!-- Bottom Left Spotlight Aircraft Card -->
+      <div id="spotlight-card" class="glass">
+        <div class="spot-header">
+          <div class="spot-id-row">
+            <span id="spot-callsign" class="mono amber">--</span>
+            <span id="spot-category" class="badge">COMMERCIAL</span>
+          </div>
+          <span id="spot-quality" class="badge live">LIVE</span>
+        </div>
+        <div id="spot-sub" class="muted">Acquiring airspace traffic...</div>
+        <div id="spot-route" class="mono cyan"></div>
+        <div class="spot-grid">
+          <div><label>ALTITUDE</label><span id="spot-alt" class="mono">—</span></div>
+          <div><label>SPEED</label><span id="spot-spd" class="mono">—</span></div>
+          <div><label>VERTICAL</label><span id="spot-vs" class="mono">—</span></div>
+          <div><label>DISTANCE</label><span id="spot-dist" class="mono">—</span></div>
+          <div><label>HDG / BRG</label><span id="spot-hdg" class="mono">—</span></div>
+          <div><label>CLOSEST ETA</label><span id="spot-eta" class="mono">—</span></div>
+        </div>
+      </div>
+
+      <div id="hint-bar" class="mono muted">Drag to orbit/pan · Scroll/Pinch to zoom · Click aircraft to spotlight</div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="hidden">
+      <div class="settings-panel glass">
+        <div class="settings-header">
+          <div>
+            <div class="brand" style="font-size:18px">SKYABOVE WEB COMPANION</div>
+            <div class="muted" style="font-size:12px">Real USGS 3D Terrain · Blue-Graded Satellite · Procedural Clouds</div>
+          </div>
+          <button id="btn-close-settings" class="nav-btn">Close</button>
+        </div>
+
+        <div class="settings-body">
+          <div class="setting-group">
+            <div class="group-title">HOME LOCATION</div>
+            <div id="loc-current" class="mono cyan" style="margin-bottom:8px">Detecting...</div>
+            <div class="row-gap">
+              <input id="loc-search" type="text" placeholder="Search city or postal code (e.g. Boston, Seattle, London)" />
+              <button id="btn-loc-search" class="nav-btn">Search</button>
+              <button id="btn-loc-auto" class="nav-btn">Auto-Detect</button>
+            </div>
+            <div id="loc-results"></div>
+          </div>
+
+          <div class="setting-group">
+            <div class="group-title">VISUALIZATION &amp; TRACKING</div>
+            <label class="setting-row">
+              <span>Tracking Radius (<span id="val-radius">50</span> mi)</span>
+              <input id="inp-radius" type="range" min="10" max="150" step="5" value="50" />
+            </label>
+            <label class="setting-row">
+              <span>3D Altitude Exaggeration (<span id="val-altex">2.5</span>x)</span>
+              <input id="inp-altex" type="range" min="1" max="5" step="0.5" value="2.5" />
+            </label>
+            <label class="setting-row">
+              <span>Radar Color Scheme</span>
+              <select id="inp-radar-color">
+                <option value="green">ATC Green</option>
+                <option value="amber">Tactical Amber</option>
+                <option value="blue">Glass Cyan</option>
+                <option value="mono">Monochrome</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>3D Terrain Color</span>
+              <select id="inp-terrain-tint">
+                <option value="blue">SkyAbove Blue (Default)</option>
+                <option value="natural">Natural Satellite</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Data Source</span>
+              <select id="inp-data-mode">
+                <option value="auto">Auto (Live Proxy → Simulated)</option>
+                <option value="simulated">Simulated Airspace</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
