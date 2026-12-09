@@ -150,7 +150,7 @@ button,input{font:inherit;color:inherit}
   <button class="ib panel" id="msearch" title="Search" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
   <button class="ib panel" id="bLocate" title="Use my location" aria-label="Use my location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   <button class="ib panel on" id="bLabels" title="Show labels (L)" aria-label="Toggle labels"><svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></svg></button>
-  <button class="ib panel" id="bTime" title="Sky: auto" aria-label="Change sky"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.3 1.5A3.3 3.3 0 0 0 7 18z"/></svg></button>
+  <button class="ib panel" id="bTime" title="Lighting: auto (follows the real sun)" aria-label="Change lighting and time of day"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 7.5a4.5 4.5 0 0 0 0 9z" style="fill:var(--ink)"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
   <button class="ib panel" id="bHome" title="Reset view" aria-label="Reset view"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg></button>
 </div>
 
@@ -209,6 +209,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 const $ = s => document.querySelector(s);
 const D2R = Math.PI / 180;
@@ -483,6 +486,7 @@ function setHeights(fn){   // fn(x,z) -> height in scene units
   heightFn = fn; const p = groundGeo.attributes.position; terrTop = 0;
   for(let i=0;i<p.count;i++){ const x = p.getX(i), z = p.getZ(i), h = fn(x, z); p.setY(i, h); if(x*x + z*z < R*R && h > terrTop) terrTop = h; }
   p.needsUpdate = true; groundGeo.computeVertexNormals();
+  if(typeof drawBorders === 'function') drawBorders();
   homeG.position.y = heightAt(0, 0);
   for(const m of rings) m.position.y = terrTop + 0.35;
 }
@@ -717,7 +721,42 @@ const readsb0 = (j, now) => (j.ac || j.aircraft || []).filter(a => typeof a.lat 
   hex: a.hex, cs: (a.flight || '').trim(), lat: a.lat, lon: a.lon, ground: a.alt_baro === 'ground',
   alt: a.alt_baro === 'ground' ? 0 : (+a.alt_baro || +a.alt_geom || 0), gs: a.gs || 0, trk: a.track ?? a.true_heading ?? 0,
   vr: a.baro_rate ?? a.geom_rate ?? 0, type: a.t || '', desc: a.desc || '', reg: a.r || '', cat: a.category || '', t: now - (a.seen_pos || 0) * 1000 }));
-const RELAYS = [u => u, u => `https://api.cors.lol/?url=${encodeURIComponent(u)}`, u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`, u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`];
+// ---------- state & country borders ----------
+let borderLines = null, borderObj = null;
+const borderMat = new LineMaterial({ color: 0xffffff, linewidth: 1.6, transparent: true, opacity: .6, depthWrite: false });
+borderMat.resolution.set(innerWidth, innerHeight);
+async function loadBorders(){
+  try {
+    const topo = await import('https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/+esm');
+    const [st, co] = await Promise.all([
+      fetchJSON('https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/states-10m.json', {}, 20000).catch(() => null),
+      fetchJSON('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json', {}, 20000).catch(() => null) ]);
+    const lines = [];
+    if(st) lines.push(...topo.mesh(st, st.objects.states, (a, b) => a !== b).coordinates);
+    if(co) lines.push(...topo.mesh(co, co.objects.countries, (a, b) => a !== b).coordinates);
+    borderLines = lines; drawBorders();
+  } catch(e){ console.warn('borders unavailable', e); }
+}
+function drawBorders(){
+  if(!borderLines) return;
+  const out = [], lim = RT * 1.02;
+  for(const line of borderLines){
+    for(let i=1;i<line.length;i++){
+      const a = toXZ(line[i-1][1], line[i-1][0]), b = toXZ(line[i][1], line[i][0]);
+      if(Math.hypot(a.x, a.z) > lim && Math.hypot(b.x, b.z) > lim) continue;
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 1.2));
+      let px = a.x, pz = a.z, py = heightAt(px, pz) + .3;
+      for(let k=1;k<=n;k++){ const x = a.x + (b.x - a.x)*k/n, z = a.z + (b.z - a.z)*k/n, y = heightAt(x, z) + .3; out.push(px, py, pz, x, y, z); px = x; py = y; pz = z; }
+    }
+  }
+  if(borderObj){ scene.remove(borderObj); borderObj.geometry.dispose(); borderObj = null; }
+  if(!out.length) return;
+  const g = new LineSegmentsGeometry(); g.setPositions(out);
+  borderObj = new LineSegments2(g, borderMat); borderObj.renderOrder = 5; borderObj.frustumCulled = false; scene.add(borderObj);
+}
+loadBorders();
+
+const RELAYS = [u => u, u => `https://corsproxy.io/?url=${encodeURIComponent(u)}`, u => `https://api.cors.lol/?url=${encodeURIComponent(u)}`, u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`, u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`];
 const LL = () => [home.lat.toFixed(4), home.lon.toFixed(4)];
 const FEEDS = [
   { name: 'adsb.fi', url: () => { const [a, o] = LL(); return `https://opendata.adsb.fi/api/v2/lat/${a}/lon/${o}/dist/${NM}`; }, parse: readsb },
@@ -732,10 +771,12 @@ const relayGet = async u => { for(const rl of RELAYS){ try { return await fetchJ
 let srcIdx = 0, pollTimer = null, pollGen = 0, firstPoll = true;
 async function poll(){
   clearTimeout(pollTimer); const gen = ++pollGen, now = Date.now(); let got = null, name = '';
-  for(let k=0;k<SOURCES.length && !got;k++){ const s = SOURCES[(srcIdx + k) % SOURCES.length]; try { got = s.parse(await fetchJSON(s.url()), now); name = s.name; srcIdx = (srcIdx + k) % SOURCES.length; } catch(e){} }
+  const fails = [];
+  for(let k=0;k<SOURCES.length && !got;k++){ const s = SOURCES[(srcIdx + k) % SOURCES.length]; try { got = s.parse(await fetchJSON(s.url(), {}, 6000), now); name = s.name; srcIdx = (srcIdx + k) % SOURCES.length; } catch(e){ fails.push(`${s.name}: ${e && e.name === 'AbortError' ? 'timed out' : (e && e.message) || 'blocked'}`); } }
+  if(!got){ console.warn('Overhead: every live feed failed', fails); $('#status').title = 'Tried:\n' + fails.join('\n'); } else $('#status').title = '';
   if(gen !== pollGen) return;
   if(got){ if(demo){ demo = false; simList = []; for(const P of [...planes.values()]) removePlane(P); } ingest(got); setStatus('live', `Live · ${name}`); }
-  else { if(!demo){ demo = true; for(const P of [...planes.values()]) removePlane(P); simList = Array.from({ length: 15 }, () => makeSim(true)); toast('Live feed unreachable, showing demo flights'); } tickSim(8); ingest(simList.map(s => ({ ...s, t: Date.now() }))); setStatus('demo', 'Demo flights · retrying live'); }
+  else { if(!demo){ demo = true; for(const P of [...planes.values()]) removePlane(P); simList = Array.from({ length: 15 }, () => makeSim(true)); toast('Live feed unreachable, showing demo flights'); } tickSim(8); ingest(simList.map(s => ({ ...s, t: Date.now() }))); setStatus('demo', `Demo flights · ${SOURCES.length} live routes failed, retrying`); }
   if(firstPoll){ firstPoll = false; hideLoader(); }
   pollTimer = setTimeout(poll, demo ? 30000 : 10000);
 }
@@ -987,7 +1028,7 @@ function applyMood(){
   const vis = WX && WX.vis != null ? WX.vis/1000 : 50; const fd = Math.max(m.fogD, vis < 10 ? (10 - vis)/10 * 0.012 : 0); scene.fog.density = fd; CU.uFogD.value = fd;
   groundMat.color.set(m.map); groundMat.emissive.set(m.emis); GU.uFade.value.set(m.mid); outer.material.color.set(m.map);
   stars.material.opacity = m.stars; renderer.toneMappingExposure = m.exp; 
-  $('#bTime').title = 'Sky: ' + moodPick;
+  $('#bTime').title = moodPick === 'auto' ? 'Lighting: auto (follows the real sun)' : 'Lighting: ' + moodPick;
 }
 $('#bTime').onclick = () => { moodPick = moodOrder[(moodOrder.indexOf(moodPick) + 1) % moodOrder.length]; store.set('ovh2_mood', moodPick); applyMood(); toast(moodPick === 'auto' ? 'Sky follows the real sun and weather' : `Lighting: ${moodPick}`); };
 applyMood(); setInterval(applyMood, 60000);
@@ -1068,7 +1109,7 @@ function pickAt(e){ ndc.set(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)
 canvas.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
 canvas.addEventListener('pointerup', e => { if(!down) return; const m = Math.hypot(e.clientX - down[0], e.clientY - down[1]); down = null; if(m > 6) return; const h = pickAt(e); if(h) select(h); else if(sel) deselect(); });
 let hoverT = 0; canvas.addEventListener('pointermove', e => { if(e.pointerType !== 'mouse' || performance.now() - hoverT < 60) return; hoverT = performance.now(); canvas.style.cursor = pickAt(e) ? 'pointer' : ''; });
-addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); updView(); renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); tiltH.uniforms.uRes.value.set(innerWidth*PR, innerHeight*PR); tiltV.uniforms.uRes.value.set(innerWidth*PR, innerHeight*PR); });
+addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); updView(); renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); borderMat.resolution.set(innerWidth, innerHeight); tiltH.uniforms.uRes.value.set(innerWidth*PR, innerHeight*PR); tiltV.uniforms.uRes.value.set(innerWidth*PR, innerHeight*PR); });
 
 // ---------- loop ----------
 const clock = new THREE.Clock(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3(), WIND = new THREE.Vector3(-3.2, 0, -1.1);
