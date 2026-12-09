@@ -795,7 +795,7 @@ const FEEDS = [
   { name: 'OpenSky', url: () => { const a = toLL(-R, -R), b = toLL(R, R); return `https://opensky-network.org/api/states/all?lamin=${b.lat.toFixed(3)}&lomin=${a.lon.toFixed(3)}&lamax=${a.lat.toFixed(3)}&lomax=${b.lon.toFixed(3)}`; },
     parse: (j, now) => { if(!j || !('time' in j)) throw new Error('bad feed'); return (j.states || []).filter(s => s[5] != null && s[6] != null).map(s => ({ hex: s[0], cs: (s[1] || '').trim(), lon: s[5], lat: s[6], ground: !!s[8], alt: (s[7] ?? s[13] ?? 0) * 3.281, gs: (s[9] || 0) * 1.944, trk: s[10] || 0, vr: (s[11] || 0) * 196.85, type: '', reg: '', cat: '', t: s[3] ? s[3]*1000 : now })); } }
 ];
-const OWN = 'https://bobbygenerik-overhead-relay.hf.space';
+const OWN = (() => { const q = new URLSearchParams(location.search).get('relay'); if(q){ store.set('ovh_relay', q.replace(/\/$/, '')); } return (q || store.get('ovh_relay') || 'https://overhead-relay.bobbygenerik.workers.dev').replace(/\/$/, ''); })();
 const OWN_FEED = { name: 'Overhead relay', url: () => { const [a, o] = LL(); return `${OWN}/aircraft?lat=${a}&lon=${o}&dist=${NM}`; }, parse: (j, now) => { if(j && j.states) return FEEDS[4].parse(j, now); return readsb(j, now); }, own: true };
 const SOURCES0 = RELAYS.flatMap((rl, ri) => FEEDS.map(f => ({ name: f.name + (ri ? ' via relay' : ''), url: () => rl(f.url()), parse: f.parse })));
 const SOURCES = [OWN_FEED, ...SOURCES0];
