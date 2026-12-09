@@ -795,17 +795,30 @@ const FEEDS = [
   { name: 'OpenSky', url: () => { const a = toLL(-R, -R), b = toLL(R, R); return `https://opensky-network.org/api/states/all?lamin=${b.lat.toFixed(3)}&lomin=${a.lon.toFixed(3)}&lamax=${a.lat.toFixed(3)}&lomax=${b.lon.toFixed(3)}`; },
     parse: (j, now) => { if(!j || !('time' in j)) throw new Error('bad feed'); return (j.states || []).filter(s => s[5] != null && s[6] != null).map(s => ({ hex: s[0], cs: (s[1] || '').trim(), lon: s[5], lat: s[6], ground: !!s[8], alt: (s[7] ?? s[13] ?? 0) * 3.281, gs: (s[9] || 0) * 1.944, trk: s[10] || 0, vr: (s[11] || 0) * 196.85, type: '', reg: '', cat: '', t: s[3] ? s[3]*1000 : now })); } }
 ];
-const SOURCES = RELAYS.flatMap((rl, ri) => FEEDS.map(f => ({ name: f.name + (ri ? ' via relay' : ''), url: () => rl(f.url()), parse: f.parse })));
-const relayGet = async u => { for(const rl of RELAYS){ try { return await fetchJSON(rl(u), {}, 7000); } catch(e){} } throw new Error('unreachable'); };
-let srcIdx = 0, pollTimer = null, pollGen = 0, firstPoll = true;
+const OWN = 'https://bobbygenerik-overhead-relay.hf.space';
+const OWN_FEED = { name: 'Overhead relay', url: () => { const [a, o] = LL(); return `${OWN}/aircraft?lat=${a}&lon=${o}&dist=${NM}`; }, parse: (j, now) => { if(j && j.states) return FEEDS[4].parse(j, now); return readsb(j, now); }, own: true };
+const SOURCES0 = RELAYS.flatMap((rl, ri) => FEEDS.map(f => ({ name: f.name + (ri ? ' via relay' : ''), url: () => rl(f.url()), parse: f.parse })));
+const SOURCES = [OWN_FEED, ...SOURCES0];
+const relayGet = async (u, ownPath) => {
+  if(ownPath){ try { return await fetchJSON(OWN + ownPath, {}, 9000); } catch(e){} }
+  return await Promise.any(RELAYS.map(rl => fetchJSON(rl(u), {}, 8000))).catch(() => { throw new Error('unreachable'); });
+};
+let srcIdx = -1, pollTimer = null, pollGen = 0, firstPoll = true;
+async function tryRoute(s, now, ms){ const j = await fetchJSON(s.url(), {}, ms); return { list: s.parse(j, now), name: s.name, idx: SOURCES.indexOf(s) }; }
 async function poll(){
   clearTimeout(pollTimer); const gen = ++pollGen, now = Date.now(); let got = null, name = '';
   const fails = [];
-  for(let k=0;k<SOURCES.length && !got;k++){ const s = SOURCES[(srcIdx + k) % SOURCES.length]; try { got = s.parse(await fetchJSON(s.url(), {}, 6000), now); name = s.name; srcIdx = (srcIdx + k) % SOURCES.length; } catch(e){ fails.push(`${s.name}: ${e && e.name === 'AbortError' ? 'timed out' : (e && e.message) || 'blocked'}`); } }
+  // 1) the route that worked last time, on its own
+  if(srcIdx >= 0){ try { const r = await tryRoute(SOURCES[srcIdx], now, 8000); got = r.list; name = r.name; } catch(e){ fails.push(`${SOURCES[srcIdx].name}: ${e.message || 'failed'}`); } }
+  // 2) otherwise race every route at once and take the first that answers
+  if(!got){
+    try { const r = await Promise.any(SOURCES.map(s => tryRoute(s, now, s.own ? 30000 : 9000).catch(e => { fails.push(`${s.name}: ${e && e.name === 'AbortError' ? 'timed out' : (e && e.message) || 'blocked'}`); throw e; })));
+      got = r.list; name = r.name; srcIdx = r.idx; } catch(e){ srcIdx = -1; }
+  }
   if(!got){ console.warn('Overhead: every live feed failed', fails); $('#status').title = 'Tried:\n' + fails.join('\n'); } else $('#status').title = '';
   if(gen !== pollGen) return;
   if(got){ if(demo){ demo = false; simList = []; for(const P of [...planes.values()]) removePlane(P); } ingest(got); setStatus('live', `Live · ${name}`); }
-  else { if(!demo){ demo = true; for(const P of [...planes.values()]) removePlane(P); simList = Array.from({ length: 15 }, () => makeSim(true)); toast('Live feed unreachable, showing demo flights'); } tickSim(8); ingest(simList.map(s => ({ ...s, t: Date.now() }))); setStatus('demo', `Demo flights · ${SOURCES.length} live routes failed, retrying`); }
+  else { if(!demo){ demo = true; for(const P of [...planes.values()]) removePlane(P); simList = Array.from({ length: 15 }, () => makeSim(true)); toast('Live feed unreachable, showing demo flights'); } tickSim(8); ingest(simList.map(s => ({ ...s, t: Date.now() }))); setStatus('demo', 'Demo flights · live data unreachable, retrying'); }
   if(firstPoll){ firstPoll = false; hideLoader(); }
   pollTimer = setTimeout(poll, demo ? 30000 : 10000);
 }
@@ -829,14 +842,14 @@ async function fetchRoutesBatch(){
   const need = [...planes.values()].filter(P => P.d.cs && !routeCache.has(P.d.cs) && !P.tried).slice(0, 40);
   if(!need.length) return; batching = true; need.forEach(P => P.tried = true);
   try {
-    const r = await fetchJSON('https://api.adsb.lol/api/0/routeset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ planes: need.map(P => ({ callsign: P.d.cs, lat: P.d.lat, lng: P.d.lon })) }) });
+    const r = await fetchJSON(OWN + '/routeset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ planes: need.map(P => ({ callsign: P.d.cs, lat: P.d.lat, lng: P.d.lon })) }) });
     for(const x of (Array.isArray(r) ? r : [])){ const a = x && x._airports; if(a && a.length >= 2 && x.plausible !== false && x.plausible !== 0) routeCache.set(String(x.callsign).trim(), { from: apLol(a[0]), to: apLol(a[a.length-1]), src: 'adsb.lol' }); }
     renderList();
   } catch(e){}
   batching = false;
 }
 async function fetchRouteDetail(cs){
-  try { const j = await relayGet(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(cs)}`); const fr = j && j.response && j.response.flightroute;
+  try { const j = await relayGet(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(cs)}`, `/callsign?cs=${encodeURIComponent(cs)}`); const fr = j && j.response && j.response.flightroute;
     if(fr && fr.origin && fr.destination){ routeCache.set(cs, { from: apDB(fr.origin), to: apDB(fr.destination), airline: fr.airline && fr.airline.name, src: 'adsbdb' }); }
   } catch(e){}
   if(!routeCache.has(cs)) routeCache.set(cs, null);
@@ -844,7 +857,7 @@ async function fetchRouteDetail(cs){
 async function fetchAircraft(hex){
   if(acCache.has(hex) || hex.startsWith('sim')) return;
   acCache.set(hex, null);
-  try { const j = await relayGet(`https://api.adsbdb.com/v0/aircraft/${hex}`); const a = j && j.response && j.response.aircraft; if(a) acCache.set(hex, a); } catch(e){}
+  try { const j = await relayGet(`https://api.adsbdb.com/v0/aircraft/${hex}`, `/aircraftinfo?hex=${encodeURIComponent(hex)}`); const a = j && j.response && j.response.aircraft; if(a) acCache.set(hex, a); } catch(e){}
 }
 
 // ---------- demo sim ----------
