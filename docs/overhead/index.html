@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c1322">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Overhead">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Overhead · live flights above you</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -10,7 +18,7 @@
 <style>
 :root{--ink:#e9eef7;--ink2:#93a3bd;--glass:rgba(13,19,31,.68);--edge:rgba(160,185,225,.14);--line:rgba(255,255,255,.07);--from:#4fd1ff;--to:#ffb86b;--acc:#7cc4ff;--shadow:0 18px 40px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.25)}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:#0c1322;font:500 15px/1.4 Inter,system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;background:#0c1322;font:500 15px/1.4 Inter,system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
 button,input{font:inherit;color:inherit}
 .panel{background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);border:1px solid var(--edge);border-radius:18px;box-shadow:var(--shadow)}
@@ -113,19 +121,38 @@ button,input{font:inherit;color:inherit}
 #loader p{font:500 19px 'Inter Tight',sans-serif;color:#e9eef7;text-align:center;margin:0}
 #loader small{display:block;text-align:center;color:#93a3bd;margin-top:5px;font-size:13px}
 
+#card .grab{display:none}
 @media (max-width:760px){
-  #brand{left:10px;top:10px;padding:8px 12px 8px 8px;gap:10px}.logo{width:38px;height:38px}
+  #brand{left:calc(10px + env(safe-area-inset-left));top:calc(10px + env(safe-area-inset-top));padding:8px 12px 8px 8px;gap:10px}.logo{width:38px;height:38px}
   #brand .t{font-size:18px}#locName{max-width:130px}#count{font-size:22px}
-  #status{left:10px;top:74px}
-  #wx{left:10px;top:110px;max-width:calc(100vw - 76px)}
-  #tools{right:10px;top:10px;flex-wrap:wrap;justify-content:flex-end;width:46px}
-  #search{position:fixed;left:10px;right:10px;top:150px;width:auto;display:none}#search.open{display:flex}#q{width:100%}
+  #status{left:calc(10px + env(safe-area-inset-left));top:calc(74px + env(safe-area-inset-top))}
+  #wx{left:calc(10px + env(safe-area-inset-left));top:calc(110px + env(safe-area-inset-top));max-width:calc(100vw - 76px)}
+  #tools{right:calc(10px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));flex-wrap:wrap;justify-content:flex-end;width:46px}
+  #search{position:fixed;left:10px;right:10px;top:calc(150px + env(safe-area-inset-top));width:auto;display:none}#search.open{display:flex}#q{width:100%}
   #legend{display:none}
   .lab span{display:none}.lab.sel span{display:inline}
-  #list{left:10px;right:10px;bottom:10px;width:auto}#rows{max-height:26vh}
-  #card{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:56vh;transform:translateY(calc(100% + 30px))}
+  .lab{padding:5px 10px 5px 8px}
+  #list{left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));width:auto}#rows{max-height:26vh}
+  #card{left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-height:56vh;padding-top:24px;border-radius:22px;transform:translateY(calc(100% + 40px))}
+  #card .grab{display:block;position:absolute;left:50%;top:9px;width:40px;height:5px;margin-left:-20px;border-radius:5px;background:var(--ink2);opacity:.5}
+  #card .x{top:14px}
   body.carded #list{opacity:0;pointer-events:none}
-  #above{top:auto;bottom:70px;transform:translate(-50%,240%)}#above.on{transform:translate(-50%,0)}
+  #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
+  #above{top:auto;bottom:calc(70px + env(safe-area-inset-bottom));transform:translate(-50%,240%)}#above.on{transform:translate(-50%,0)}
+}
+@media (max-height:520px) and (orientation:landscape){
+  #brand{top:calc(8px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left));padding:6px 10px 6px 6px;gap:8px}.logo{width:32px;height:32px;border-radius:10px}.logo svg{width:18px;height:18px}
+  #brand .t{font-size:16px}#locName{font-size:11.5px;max-width:150px}#count{font-size:19px}
+  #status{top:calc(60px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left));padding:4px 10px}
+  #wx{top:calc(92px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left));padding:4px 10px 4px 8px;max-width:300px}
+  #tools{top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));flex-direction:row;flex-wrap:nowrap;width:auto}
+  #q{width:150px}
+  #legend{display:none}
+  #list{left:calc(8px + env(safe-area-inset-left));bottom:8px;width:270px}#rows{max-height:32vh}
+  #card{top:calc(62px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));bottom:8px;left:auto;width:320px;max-height:none;padding-top:16px;transform:translateX(calc(100% + 40px))}
+  #card.on{transform:none}#card .grab{display:none}#card .x{top:10px}
+  .photo.has{display:none}
+  .route{margin:10px 0 4px;padding:10px}.ap .code{font-size:24px}#cCall{font-size:24px}.st{padding:7px 10px}.st span{font-size:15px}
 }
 @media (min-width:761px){#msearch{display:none}}
 </style>
@@ -157,6 +184,7 @@ button,input{font:inherit;color:inherit}
 <button id="above"><i><svg viewBox="0 0 24 24"><path d="M12 2c.9 0 1.5.9 1.5 2v5.2l7.5 4.3v2l-7.5-2.2v4.6l2.2 1.7v1.6L12 20.3l-3.7.9v-1.6l2.2-1.7v-4.6L3 15.5v-2l7.5-4.3V4c0-1.1.6-2 1.5-2z"/></svg></i><span id="aboveTxt"></span></button>
 
 <aside id="card" class="panel" aria-live="polite">
+  <div class="grab" aria-hidden="true"></div>
   <button class="x" id="cClose" aria-label="Close">×</button>
   <div class="photo" id="cPhotoBox"><img id="cPhoto" alt=""></div>
   <div class="airline"><i class="sw" id="cSw"></i><span id="cAirline">–</span></div>
@@ -222,7 +250,7 @@ const MI = 0.621371;
 const PLANE_SCALE = 1.6;
 const CLOUD_BOT = 9, CLOUD_TOP = 20, CLOUD_EXT = 380;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const mobile = matchMedia('(max-width:760px)').matches;
+const mobile = matchMedia('(max-width:760px), (pointer:coarse)').matches;
 const store = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 let home = store.get('ovh_home') || { lat: 42.5904, lon: -72.3098, name: 'Orange, MA' };
@@ -252,7 +280,7 @@ const apOf = a => ({ code:a[0], city:a[1], name:a[1], lat:a[2], lon:a[3] });
 // ---------- renderer / scene ----------
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const PR = Math.min(devicePixelRatio, mobile ? 1.5 : 2);
+const PR = Math.min(devicePixelRatio, mobile ? 1.3 : 2);
 renderer.setPixelRatio(PR);
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.shadowMap.enabled = true;
@@ -310,7 +338,7 @@ scene.add(stars);
 const hemi = new THREE.HemisphereLight(0x8fa6c4, 0x1a2230, 0.7);
 const sun = new THREE.DirectionalLight(0xdfe8f5, 2.2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
+sun.shadow.mapSize.set(mobile ? 1024 : 4096, mobile ? 1024 : 4096);
 Object.assign(sun.shadow.camera, { left:-140, right:140, top:140, bottom:-140, near:10, far:900 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.4;
 scene.add(hemi, sun, sun.target);
@@ -963,6 +991,10 @@ function fillCard(){
   $('#sReg').textContent = d.type || (ac && ac.icao_type) || '–';
 }
 $('#cClose').onclick = deselect;
+{ const c = $('#card'); let y0 = null; const sheet = () => matchMedia('(max-width:760px)').matches && innerHeight > innerWidth;
+  c.addEventListener('touchstart', e => { y0 = sheet() && c.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  c.addEventListener('touchmove', e => { if(y0 == null) return; const d = e.touches[0].clientY - y0; if(d > 0){ c.style.transition = 'none'; c.style.transform = `translateY(${d}px)`; } }, { passive: true });
+  c.addEventListener('touchend', e => { if(y0 == null) return; const d = e.changedTouches[0].clientY - y0; c.style.transition = ''; c.style.transform = ''; y0 = null; if(d > 90) deselect(); }); }
 $('#bFollow').onclick = () => { follow = !follow; $('#bFollow').classList.toggle('on', follow); $('#bFollow').textContent = follow ? 'Following' : 'Follow'; };
 $('#bNext').onclick = () => { const arr = [...planes.values()].filter(P => !P.dying).sort((a, b) => gcDist(home, a.d) - gcDist(home, b.d)); if(!arr.length) return; const i = arr.findIndex(P => P.hex === sel); select(arr[(i + 1) % arr.length].hex); };
 
@@ -1114,8 +1146,20 @@ addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camer
 // ---------- loop ----------
 const clock = new THREE.Clock(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3(), WIND = new THREE.Vector3(-3.2, 0, -1.1);
 let aboveHex = null, aboveShown = '';
+let lastDraw = 0, qN = 0, qT = performance.now(), qStep = 0, touching = false;
+addEventListener('pointerdown', () => touching = true); addEventListener('pointerup', () => touching = false);
+function degrade(){   // automatic quality steps for slower phones / laptops
+  qStep++;
+  if(qStep === 1){ renderer.setPixelRatio(1); composer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); }
+  else if(qStep === 2){ bloom.enabled = false; sun.shadow.mapSize.set(1024, 1024); if(sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  else if(qStep === 3){ gfxFail(); }
+  console.info('Overhead: lowered graphics quality to step', qStep);
+}
 function frame(){
   requestAnimationFrame(frame);
+  const tnow = performance.now();
+  if(mobile && !touching && !intro && tnow - lastDraw < 24) return;   // ~40 fps cap on phones to save battery
+  lastDraw = tnow;
   const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime, now = performance.now();
 
   if(intro){ const k = Math.min(1, (now - intro.s)/intro.dur), e = ease(k); camera.position.lerpVectors(intro.p0, intro.p1, e); controls.target.lerpVectors(intro.t0, intro.t1, e); if(k >= 1) intro = null; }
@@ -1182,6 +1226,9 @@ function frame(){
   controls.update();
   sky.position.copy(camera.position); stars.position.copy(camera.position);
   composer.render();
+  qN++; const span = now - qT;
+  if(span > 6000){ qN = 0; qT = now; }
+  else if(qStep < 3 && span > 3000){ const fps = qN*1000/span; if(fps < (mobile ? 26 : 38) && !document.hidden && !intro) degrade(); qN = 0; qT = now; }
 }
 
 // ---------- boot ----------
