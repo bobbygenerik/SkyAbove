@@ -676,7 +676,7 @@ function buildPlane(col, sc){
   const red = add(G.light, M.red, -3.42, -0.12, 0.45), green = add(G.light, M.green, 3.42, -0.12, 0.45), st = add(G.light, M.strobe, 0, 1.98, 2.5), bc = add(G.light, M.beacon, 0, 0.68, 0.2);
   [red, green, st, bc].forEach(o => o.castShadow = false);
   m.userData.lights = [red, green, st, bc];
-  m.scale.setScalar(PLANE_SCALE * sc);
+  m.userData.base = PLANE_SCALE * sc; m.scale.setScalar(m.userData.base);
   return m;
 }
 const hitGeo = new THREE.SphereGeometry(6, 10, 8), hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
@@ -1187,6 +1187,9 @@ function frame(){
     P.obj.rotation.y = -P.hdg;
     P.model.rotation.z = P.bank; P.model.rotation.x = Math.max(-.12, Math.min(.12, (P.d.vr || 0) / 14000));
     P.model.position.y = Math.sin(t*0.6 + P.ph) * 0.08;
+    // size: ~28% smaller overall, and shrinks relative to the land as you zoom in (keeps a steady on-screen size)
+    const zk = 0.78 * Math.min(1.12, Math.max(0.3, camera.position.distanceTo(P.obj.position) / 240));
+    P.model.scale.setScalar(P.model.userData.base * zk);
     let s = reduced ? 1 : easeOut(Math.min(1, (now - P.born)/1200));
     if(P.dying){ const k = (now - P.dying)/900; if(k >= 1){ removePlane(P); continue; } s *= 1 - ease(k); }
     P.obj.scale.setScalar(Math.max(0.001, s));
@@ -1197,13 +1200,13 @@ function frame(){
     Lg[2].visible = (ph * 1.0) % 1.2 < .05 || ((ph * 1.0) % 1.2 > .14 && (ph * 1.0) % 1.2 < .19);   // double-flash strobe
     Lg[3].material.opacity = .25 + .75 * Math.max(0, Math.sin(ph * 5));
     fwd.set(Math.sin(P.hdg), 0, -Math.cos(P.hdg));
-    tmp.copy(P.cur).addScaledVector(fwd, -3.2 * s * PLANE_SCALE);
+    tmp.copy(P.cur).addScaledVector(fwd, -3.2 * s * PLANE_SCALE * zk);
     updTrail(P.trail, tmp, dt, (tg.alt > 26000 ? .5 : tg.alt > 18000 ? .18 : 0) * s);
     P.gdot.material.color.copy(altColor(tg.alt));
     const hd = Math.hypot(P.cur.x, P.cur.z); if(!P.dying && hd < nd){ nd = hd; nearest = P; }
     const isSel = P.hex === sel;
     if(showLabels || isSel){ if(now - (P.lt || 0) > 900 || P.wasSel !== isSel){ P.el.innerHTML = labelHTML(P, tg.alt); P.lt = now; P.wasSel = isSel; P.el.classList.toggle('sel', isSel); }
-      P.el.classList.toggle('dim', !!sel && !isSel); placeLabel(P.el, tmp.copy(P.cur).setY(P.cur.y + 3.6*s), true); }
+      P.el.classList.toggle('dim', !!sel && !isSel); placeLabel(P.el, tmp.copy(P.cur).setY(P.cur.y + 3.6*s*zk + .6), true); }
     else P.el.style.display = 'none';
   }
   M.red.opacity = M.green.opacity = .85 + .15 * Math.sin(t * 3);
