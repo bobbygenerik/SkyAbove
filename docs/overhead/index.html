@@ -34,7 +34,8 @@ button,input{font:inherit;color:inherit}
 #brand .stat span{font-size:11px;color:var(--ink2)}
 #status{position:fixed;left:16px;top:94px;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:12.5px;z-index:5;color:var(--ink2)}
 #status i{width:8px;height:8px;border-radius:50%;background:#6b7893;position:relative}
-#status.live i{background:#4fd1ff}#status.demo i{background:#ffb86b}
+#status.live i{background:#4fd1ff}#status.demo i,#status.offline i{background:#ffb86b}
+#status a{color:inherit;text-decoration:underline}
 #status.live i::after{content:"";position:absolute;inset:0;border-radius:50%;background:inherit;animation:ping 1.8s ease-out infinite}
 @keyframes ping{to{transform:scale(2.8);opacity:0}}
 #wx{position:fixed;left:16px;top:132px;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 9px;border-radius:999px;font-size:12.5px;z-index:5;max-width:min(420px,calc(100vw - 32px));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -167,7 +168,7 @@ button,input{font:inherit;color:inherit}
   <div><div class="t">Overhead</div><div id="locName">Finding you…</div></div>
   <div class="stat"><b id="count">–</b><span>in the sky</span></div>
 </div>
-<div id="status" class="panel"><i></i><span id="statusTxt">Connecting…</span></div>
+<div id="status" class="panel"><i></i><span id="statusTxt" role="status">Connecting…</span><a id="statusSource" hidden></a></div>
 <div id="wx" class="panel" title="Live weather from Open-Meteo. Cloud drift follows the real wind, sped up so you can see it move."><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.3 1.5A3.3 3.3 0 0 0 7 18z"/></svg><span id="wxTxt">Checking the weather…</span></div>
 
 <div id="tools">
@@ -689,7 +690,8 @@ const trailMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: 
 const planes = new Map(); const hits = [];
 let WX = null;
 const routeCache = new Map(); const acCache = new Map();
-let sel = null, follow = true, showLabels = store.get('ovh_labels') ?? true, demo = false, simList = [];
+const demo = new URLSearchParams(location.search).get('demo') === '1';
+let sel = null, follow = true, showLabels = store.get('ovh_labels') ?? true, simList = [];
 const labelsEl = $('#labels');
 
 function makeTrail(){
@@ -744,10 +746,25 @@ function predicted(P){
 }
 
 // ---------- data feeds ----------
-async function fetchJSON(url, opt = {}, ms = 8000){ const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms); try { const r = await fetch(url, { ...opt, signal: ac.signal }); if(!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }
+async function fetchJSON(url, opt = {}, ms = 8000){
+  const { signal, ...options } = opt;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if(signal?.aborted) cancel();
+  signal?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(cancel, ms);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    if(!response.ok) throw new Error(response.status);
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  }
+}
 const readsb = (j, now) => { if(!j || !Array.isArray(j.ac || j.aircraft)) throw new Error('bad feed'); return readsb0(j, now); };
-const readsb0 = (j, now) => (j.ac || j.aircraft || []).filter(a => typeof a.lat === 'number' && typeof a.lon === 'number').map(a => ({
-  hex: a.hex, cs: (a.flight || '').trim(), lat: a.lat, lon: a.lon, ground: a.alt_baro === 'ground',
+const readsb0 = (j, now) => (j.ac || j.aircraft || []).filter(a => Number.isFinite(a?.lat) && Number.isFinite(a?.lon) && typeof a.hex === 'string').map(a => ({
+  hex: a.hex, cs: typeof a.flight === 'string' ? a.flight.trim() : '', lat: a.lat, lon: a.lon, ground: a.alt_baro === 'ground',
   alt: a.alt_baro === 'ground' ? 0 : (+a.alt_baro || +a.alt_geom || 0), gs: a.gs || 0, trk: a.track ?? a.true_heading ?? 0,
   vr: a.baro_rate ?? a.geom_rate ?? 0, type: a.t || '', desc: a.desc || '', reg: a.r || '', cat: a.category || '', t: now - (a.seen_pos || 0) * 1000 }));
 // ---------- state & country borders ----------
@@ -786,41 +803,74 @@ function drawBorders(){
 loadBorders();
 
 const RELAYS = [u => u, u => `https://corsproxy.io/?url=${encodeURIComponent(u)}`, u => `https://api.cors.lol/?url=${encodeURIComponent(u)}`, u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`, u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`];
-const LL = () => [home.lat.toFixed(4), home.lon.toFixed(4)];
-const FEEDS = [
-  { name: 'adsb.fi', url: () => { const [a, o] = LL(); return `https://opendata.adsb.fi/api/v2/lat/${a}/lon/${o}/dist/${NM}`; }, parse: readsb },
-  { name: 'airplanes.live', url: () => { const [a, o] = LL(); return `https://api.airplanes.live/v2/point/${a}/${o}/${NM}`; }, parse: readsb },
-  { name: 'adsb.lol', url: () => { const [a, o] = LL(); return `https://api.adsb.lol/v2/point/${a}/${o}/${NM}`; }, parse: readsb },
-  { name: 'ADSB One', url: () => { const [a, o] = LL(); return `https://api.adsb.one/v2/point/${a}/${o}/${NM}`; }, parse: readsb },
-  { name: 'OpenSky', url: () => { const a = toLL(-R, -R), b = toLL(R, R); return `https://opensky-network.org/api/states/all?lamin=${b.lat.toFixed(3)}&lomin=${a.lon.toFixed(3)}&lamax=${a.lat.toFixed(3)}&lomax=${b.lon.toFixed(3)}`; },
-    parse: (j, now) => { if(!j || !('time' in j)) throw new Error('bad feed'); return (j.states || []).filter(s => s[5] != null && s[6] != null).map(s => ({ hex: s[0], cs: (s[1] || '').trim(), lon: s[5], lat: s[6], ground: !!s[8], alt: (s[7] ?? s[13] ?? 0) * 3.281, gs: (s[9] || 0) * 1.944, trk: s[10] || 0, vr: (s[11] || 0) * 196.85, type: '', reg: '', cat: '', t: s[3] ? s[3]*1000 : now })); } }
-];
-const OWN = (() => { const q = new URLSearchParams(location.search).get('relay'); if(q){ store.set('ovh_relay', q.replace(/\/$/, '')); } return (q || store.get('ovh_relay') || 'https://overhead-relay.bobbygenerik.workers.dev').replace(/\/$/, ''); })();
-const OWN_FEED = { name: 'Overhead relay', url: () => { const [a, o] = LL(); return `${OWN}/aircraft?lat=${a}&lon=${o}&dist=${NM}`; }, parse: (j, now) => { if(j && j.states) return FEEDS[4].parse(j, now); return readsb(j, now); }, own: true };
-const SOURCES0 = RELAYS.flatMap((rl, ri) => FEEDS.map(f => ({ name: f.name + (ri ? ' via relay' : ''), url: () => rl(f.url()), parse: f.parse })));
-const SOURCES = [OWN_FEED, ...SOURCES0];
+const DEFAULT_RELAY = 'https://overhead-relay.bobbygenerik.workers.dev';
+const OWN = new URLSearchParams(location.search).get('relay')?.replace(/\/$/, '') || DEFAULT_RELAY;
+const SOURCE_LINKS = { 'adsb.fi': 'https://adsb.fi/', 'adsb.lol': 'https://www.adsb.lol/', OpenSky: 'https://opensky-network.org/' };
+function parsePositions(payload, now){
+  if(payload && Number.isFinite(payload.time) && (payload.states === null || Array.isArray(payload.states))){
+    return (payload.states || []).filter(s => s[5] != null && s[6] != null).map(s => ({
+      hex: s[0], cs: (s[1] || '').trim(), lon: s[5], lat: s[6], ground: !!s[8],
+      alt: (s[7] ?? s[13] ?? 0) * 3.281, gs: (s[9] || 0) * 1.944, trk: s[10] || 0,
+      vr: (s[11] || 0) * 196.85, type: '', reg: '', cat: '', t: s[3] ? s[3]*1000 : now
+    }));
+  }
+  return readsb(payload, now);
+}
+function aircraftUrl(base){
+  return `${base}/aircraft?lat=${home.lat.toFixed(2)}&lon=${home.lon.toFixed(2)}&dist=${NM}`;
+}
+async function flightSnapshot(signal){
+  const relays = OWN === DEFAULT_RELAY ? [OWN] : [OWN, DEFAULT_RELAY];
+  let lastError;
+  for(const relay of relays){
+    signal.throwIfAborted();
+    try {
+      const data = await fetchJSON(aircraftUrl(relay), { signal });
+      const name = Object.hasOwn(SOURCE_LINKS, data?.source) ? data.source : 'Overhead relay';
+      const list = parsePositions(data, Date.now()).filter(d => {
+        if(d.ground || !d.hex) return false;
+        const p = toXZ(d.lat, d.lon);
+        return Math.hypot(p.x, p.z) <= R + 6;
+      });
+      return { list, name };
+    } catch(error){ lastError = error; }
+  }
+  throw lastError;
+}
 const relayGet = async (u, ownPath) => {
   if(ownPath){ try { return await fetchJSON(OWN + ownPath, {}, 9000); } catch(e){} }
   return await Promise.any(RELAYS.map(rl => fetchJSON(rl(u), {}, 8000))).catch(() => { throw new Error('unreachable'); });
 };
-let srcIdx = -1, pollTimer = null, pollGen = 0, firstPoll = true;
-async function tryRoute(s, now, ms){ const j = await fetchJSON(s.url(), {}, ms); return { list: s.parse(j, now), name: s.name, idx: SOURCES.indexOf(s) }; }
+let pollTimer = null, pollController, flightStatus = 'connecting';
 async function poll(){
-  clearTimeout(pollTimer); const gen = ++pollGen, now = Date.now(); let got = null, name = '';
-  const fails = [];
-  // 1) the route that worked last time, on its own
-  if(srcIdx >= 0){ try { const r = await tryRoute(SOURCES[srcIdx], now, 8000); got = r.list; name = r.name; } catch(e){ fails.push(`${SOURCES[srcIdx].name}: ${e.message || 'failed'}`); } }
-  // 2) otherwise race every route at once and take the first that answers
-  if(!got){
-    try { const r = await Promise.any(SOURCES.map(s => tryRoute(s, now, s.own ? 30000 : 9000).catch(e => { fails.push(`${s.name}: ${e && e.name === 'AbortError' ? 'timed out' : (e && e.message) || 'blocked'}`); throw e; })));
-      got = r.list; name = r.name; srcIdx = r.idx; } catch(e){ srcIdx = -1; }
+  clearTimeout(pollTimer);
+  pollController?.abort();
+  const controller = new AbortController();
+  pollController = controller;
+  const { signal } = controller;
+  if(demo){
+    if(!simList.length) simList = Array.from({ length: 15 }, () => makeSim(true));
+    tickSim(8);
+    setStatus('demo', 'Demo flights');
+    ingest(simList.map(s => ({ ...s, t: Date.now() })));
+  } else {
+    try {
+      const { list, name } = await flightSnapshot(signal);
+      if(signal.aborted) return;
+      $('#status').title = '';
+      setStatus('live', list.length ? 'Live flights' : 'No live flights nearby', name);
+      if(!list.length) for(const plane of [...planes.values()]) removePlane(plane);
+      ingest(list);
+    } catch(error){
+      if(signal.aborted) return;
+      $('#status').title = `Flight relay: ${error.message}`;
+      for(const plane of [...planes.values()]) removePlane(plane);
+      setStatus('offline', 'Flight feed offline · retrying');
+      ingest([]);
+    }
   }
-  if(!got){ console.warn('Overhead: every live feed failed', fails); $('#status').title = 'Tried:\n' + fails.join('\n'); } else $('#status').title = '';
-  if(gen !== pollGen) return;
-  if(got){ if(demo){ demo = false; simList = []; for(const P of [...planes.values()]) removePlane(P); } ingest(got); setStatus('live', `Live · ${name}`); }
-  else { if(!demo){ demo = true; for(const P of [...planes.values()]) removePlane(P); simList = Array.from({ length: 15 }, () => makeSim(true)); toast('Live feed unreachable, showing demo flights'); } tickSim(8); ingest(simList.map(s => ({ ...s, t: Date.now() }))); setStatus('demo', 'Demo flights · live data unreachable, retrying'); }
-  if(firstPoll){ firstPoll = false; hideLoader(); }
-  pollTimer = setTimeout(poll, demo ? 30000 : 10000);
+  hideLoader();
+  pollTimer = setTimeout(poll, flightStatus === 'offline' ? 30000 : 15000);
 }
 function ingest(list){
   const seen = new Set();
@@ -953,7 +1003,11 @@ function labelHTML(P, alt){
 function renderList(){
   const arr = [...planes.values()].filter(P => !P.dying).map(P => ({ P, dist: gcDist(home, P.d) })).sort((a, b) => a.dist - b.dist).slice(0, 40);
   const rows = $('#rows');
-  if(!arr.length){ rows.innerHTML = '<div class="empty">Quiet skies right now. Flights will appear as they arrive.</div>'; return; }
+  if(!arr.length){
+    const message = { connecting: 'Checking for live flights…', offline: 'Live aircraft data is temporarily unavailable.' }[flightStatus] || 'No aircraft reported nearby.';
+    rows.innerHTML = `<div class="empty">${message}</div>`;
+    return;
+  }
   rows.innerHTML = arr.map(({ P, dist }) => { const r = P.d.cs && routeCache.get(P.d.cs), al = airlineOf(P.d.cs);
     return `<button class="row${P.hex === sel ? ' sel' : ''}" data-hex="${esc(P.hex)}"><i class="sw" style="background:${P.col}"></i><span><b>${esc(P.d.cs || P.d.reg || P.hex.toUpperCase())}</b><small>${r ? esc(r.from.code) + ' → ' + esc(r.to.code) : esc((al && al[0]) || P.d.type || 'Route unknown')}</small></span><span class="r">${num(P.d.alt)} ft<small>${(dist*MI).toFixed(dist*MI < 10 ? 1 : 0)} mi ${compass(gcBearing(home, P.d))}</small></span></button>`; }).join('');
 }
@@ -1013,7 +1067,15 @@ $('#bFollow').onclick = () => { follow = !follow; $('#bFollow').classList.toggle
 $('#bNext').onclick = () => { const arr = [...planes.values()].filter(P => !P.dying).sort((a, b) => gcDist(home, a.d) - gcDist(home, b.d)); if(!arr.length) return; const i = arr.findIndex(P => P.hex === sel); select(arr[(i + 1) % arr.length].hex); };
 
 // ---------- UI bits ----------
-function setStatus(cls, txt){ const s = $('#status'); s.className = 'panel ' + cls; $('#statusTxt').textContent = txt; }
+function setStatus(cls, txt, provider){
+  flightStatus = cls;
+  $('#status').className = 'panel ' + cls;
+  $('#statusTxt').textContent = txt;
+  const source = $('#statusSource');
+  const link = Object.hasOwn(SOURCE_LINKS, provider) ? SOURCE_LINKS[provider] : null;
+  source.hidden = !link;
+  if(link){ source.href = link; source.textContent = provider; }
+}
 let toastT; function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3600); }
 function hideLoader(){ $('#loader').classList.add('off'); }
 setTimeout(hideLoader, 9000);
@@ -1126,7 +1188,10 @@ async function reverseName(lat, lon){
 async function setHome(lat, lon, name){
   home = { lat, lon, name: name || `${lat.toFixed(2)}, ${lon.toFixed(2)}` }; store.set('ovh_home', home);
   $('#locName').textContent = home.name;
-  deselect(); for(const P of [...planes.values()]) removePlane(P); simList = []; demo = false;
+  deselect(); for(const P of [...planes.values()]) removePlane(P); simList = [];
+  $('#status').title = '';
+  setStatus('connecting', 'Checking flights…');
+  ingest([]);
   setMap(proceduralMap()); setDefaultUV(); proceduralHeights();
   buildMap(); poll(); fetchWeather(); startIntro(true);
   if(!name){ const n = await reverseName(lat, lon); if(n && home.lat === lat){ home.name = n; store.set('ovh_home', home); $('#locName').textContent = n; } }
